@@ -49,7 +49,9 @@ final class ObjectGraphResolver {
         }
 
         if inProgress.contains(index) {
-            throw CBKeyedArchiveError.corruptedData("Cycle detected at object index \(index)")
+            let result = NSNull()
+            resolved[index] = result
+            return result
         }
 
         let raw = objects[index]

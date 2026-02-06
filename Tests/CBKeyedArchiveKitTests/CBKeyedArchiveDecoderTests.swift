@@ -131,4 +131,22 @@ struct CBKeyedArchiveDecoderTests {
         let result = try decoder.decode(String.self, from: data)
         #expect(result == original.uuidString)
     }
+
+    @Test("Resolve cycles as null")
+    func resolveCycleAsNull() throws {
+        let cycleUID = UID.createUID(value: 1)
+        let cyclicObject: [String: Any] = ["self": cycleUID]
+        let rawArchive: [String: Any] = [
+            ArchiveKey.archiver: ArchiveKey.archiverValue,
+            ArchiveKey.version: ArchiveKey.versionValue,
+            ArchiveKey.objects: [ArchiveKey.null, cyclicObject],
+            ArchiveKey.top: [ArchiveKey.root: cycleUID]
+        ]
+
+        let resolver = try ObjectGraphResolver(rawArchive: rawArchive, registry: .default)
+        let top = rawArchive[ArchiveKey.top] as? [String: Any]
+        let resolved = try resolver.resolve(top: try #require(top))
+        let resolvedDict = try #require(resolved as? [String: Any])
+        #expect(resolvedDict["self"] is NSNull)
+    }
 }
