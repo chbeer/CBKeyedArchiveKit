@@ -158,6 +158,36 @@ public final class CBKeyedArchiveClassRegistry: @unchecked Sendable {
             return UUID(uuid: uuid).uuidString
         }
 
+        // NSIndexSet / NSMutableIndexSet
+        registry.registerFoundation("NSIndexSet") { dict, _ in
+            guard let count = dict["NSRangeCount"] as? Int else {
+                return [Int]()
+            }
+            if count <= 0 {
+                return [Int]()
+            }
+            if let location = dict["NSLocation"] as? Int,
+               let length = dict["NSLength"] as? Int,
+               length > 0 {
+                return Array(location..<(location + length))
+            }
+            return [Int]()
+        }
+        registry.registerFoundation("NSMutableIndexSet") { dict, _ in
+            guard let count = dict["NSRangeCount"] as? Int else {
+                return [Int]()
+            }
+            if count <= 0 {
+                return [Int]()
+            }
+            if let location = dict["NSLocation"] as? Int,
+               let length = dict["NSLength"] as? Int,
+               length > 0 {
+                return Array(location..<(location + length))
+            }
+            return [Int]()
+        }
+
         // NSNull
         registry.registerFoundation("NSNull") { _, _ in
             NSNull()
