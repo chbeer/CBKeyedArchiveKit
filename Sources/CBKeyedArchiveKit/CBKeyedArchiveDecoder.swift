@@ -17,9 +17,34 @@ public final class CBKeyedArchiveDecoder: Sendable {
         }
         let resolver = try ObjectGraphResolver(rawArchive: rawArchive, registry: registry)
         let resolved = try resolver.resolve(top: top)
-        let decoder = _ArchiveDecoder(value: resolved, codingPath: [])
-        return try T(from: decoder)
+        return try _decodeValue(T.self, from: resolved, codingPath: [])
     }
+}
+
+/// Decodes `T` from a resolved archive value, handling Foundation types that are stored
+/// natively in archives.
+func _decodeValue<T: Decodable>(_ type: T.Type, from value: Any, codingPath: [any CodingKey]) throws -> T {
+    if type == Data.self, let data = value as? Data {
+        return data as! T
+    }
+    if type == Date.self, let date = value as? Date {
+        return date as! T
+    }
+    if type == IndexSet.self {
+        if let indexSet = value as? IndexSet {
+            return indexSet as! T
+        }
+        if let array = value as? [Any] {
+            return IndexSet(array.compactMap { ($0 as? NSNumber)?.intValue }) as! T
+        }
+    }
+    if type == URL.self, let str = value as? String, let url = URL(string: str) {
+        return url as! T
+    }
+    if type == UUID.self, let str = value as? String, let uuid = UUID(uuidString: str) {
+        return uuid as! T
+    }
+    return try T(from: _ArchiveDecoder(value: value, codingPath: codingPath))
 }
 
 // MARK: - Internal Decoder
@@ -45,6 +70,9 @@ struct _ArchiveDecoder: Decoder {
         if let data = value as? Data {
             let bytes: [Any] = data.map { $0 as Any }
             return _ArchiveUnkeyedContainer(array: bytes, codingPath: codingPath)
+        }
+        if let indexSet = value as? IndexSet {
+            return _ArchiveUnkeyedContainer(array: indexSet.map { $0 as Any }, codingPath: codingPath)
         }
         guard let array = value as? [Any] else {
             throw CBKeyedArchiveError.typeMismatch(
@@ -141,9 +169,7 @@ struct _ArchiveKeyedContainer<Key: CodingKey>: KeyedDecodingContainerProtocol {
     }
 
     func decode<T: Decodable>(_ type: T.Type, forKey key: Key) throws -> T {
-        let val = try unwrap(key)
-        let decoder = _ArchiveDecoder(value: val, codingPath: codingPath + [key])
-        return try T(from: decoder)
+        try _decodeValue(type, from: try unwrap(key), codingPath: codingPath + [key])
     }
 
     func nestedContainer<NestedKey: CodingKey>(keyedBy type: NestedKey.Type, forKey key: Key) throws -> KeyedDecodingContainer<NestedKey> {
@@ -160,6 +186,9 @@ struct _ArchiveKeyedContainer<Key: CodingKey>: KeyedDecodingContainerProtocol {
 
     func nestedUnkeyedContainer(forKey key: Key) throws -> any UnkeyedDecodingContainer {
         let val = try unwrap(key)
+        if let indexSet = val as? IndexSet {
+            return _ArchiveUnkeyedContainer(array: indexSet.map { $0 as Any }, codingPath: codingPath + [key])
+        }
         guard let array = val as? [Any] else {
             throw CBKeyedArchiveError.typeMismatch(
                 expected: "Array",
@@ -265,9 +294,7 @@ struct _ArchiveUnkeyedContainer: UnkeyedDecodingContainer {
     }
 
     mutating func decode<T: Decodable>(_ type: T.Type) throws -> T {
-        let val = try nextValue()
-        let decoder = _ArchiveDecoder(value: val, codingPath: codingPath)
-        return try T(from: decoder)
+        try _decodeValue(type, from: try nextValue(), codingPath: codingPath)
     }
 
     mutating func nestedContainer<NestedKey: CodingKey>(keyedBy type: NestedKey.Type) throws -> KeyedDecodingContainer<NestedKey> {
@@ -367,21 +394,7 @@ struct _ArchiveSingleValueContainer: SingleValueDecodingContainer {
     }
 
     func decode<T: Decodable>(_ type: T.Type) throws -> T {
-        // Special-case Foundation types that can come through as-is
-        if type == Data.self, let data = value as? Data {
-            return data as! T
-        }
-        if type == Date.self, let date = value as? Date {
-            return date as! T
-        }
-        if type == URL.self, let str = value as? String, let url = URL(string: str) {
-            return url as! T
-        }
-        if type == UUID.self, let str = value as? String, let uuid = UUID(uuidString: str) {
-            return uuid as! T
-        }
-        let decoder = _ArchiveDecoder(value: value, codingPath: codingPath)
-        return try T(from: decoder)
+        try _decodeValue(type, from: value, codingPath: codingPath)
     }
 }
 

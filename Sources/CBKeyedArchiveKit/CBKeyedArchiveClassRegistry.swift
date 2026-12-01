@@ -9,30 +9,42 @@ public final class CBKeyedArchiveClassRegistry: @unchecked Sendable {
     }
 
     private var registrations: [String: Registration] = [:]
+    private let lock = NSLock()
 
+    /// Creates an empty registry. Use ``withFoundationTypes()`` for a registry that can decode
+    /// Foundation collections, strings, dates, numbers etc.
     public init() {}
 
-    public func register<T: Codable>(_ type: T.Type, forClassName name: String) {
-        registrations[name] = Registration(codableType: type, foundationConverter: nil)
-    }
-
-    func registerFoundation(_ name: String, converter: @escaping FoundationConverter) {
-        registrations[name] = Registration(codableType: nil, foundationConverter: converter)
-    }
-
-    func registration(forClassName name: String) -> Registration? {
-        registrations[name]
-    }
-
-    func isRegistered(_ name: String) -> Bool {
-        registrations[name] != nil
-    }
-
-    public static let `default`: CBKeyedArchiveClassRegistry = {
+    /// Creates a new, independent registry with all Foundation types registered.
+    public static func withFoundationTypes() -> CBKeyedArchiveClassRegistry {
         let registry = CBKeyedArchiveClassRegistry()
         registerFoundationTypes(in: registry)
         return registry
-    }()
+    }
+
+    public func register<T: Codable>(_ type: T.Type, forClassName name: String) {
+        lock.withLock {
+            registrations[name] = Registration(codableType: type, foundationConverter: nil)
+        }
+    }
+
+    func registerFoundation(_ name: String, converter: @escaping FoundationConverter) {
+        lock.withLock {
+            registrations[name] = Registration(codableType: nil, foundationConverter: converter)
+        }
+    }
+
+    func registration(forClassName name: String) -> Registration? {
+        lock.withLock { registrations[name] }
+    }
+
+    func isRegistered(_ name: String) -> Bool {
+        lock.withLock { registrations[name] != nil }
+    }
+
+    /// Shared registry with Foundation types. Registering into it affects every user of
+    /// `.default`; prefer ``withFoundationTypes()`` for an own registry.
+    public static let `default`: CBKeyedArchiveClassRegistry = withFoundationTypes()
 
     private static func registerFoundationTypes(in registry: CBKeyedArchiveClassRegistry) {
         // NSDictionary / NSMutableDictionary
@@ -158,35 +170,26 @@ public final class CBKeyedArchiveClassRegistry: @unchecked Sendable {
             return UUID(uuid: uuid).uuidString
         }
 
-        // NSIndexSet / NSMutableIndexSet
-        registry.registerFoundation("NSIndexSet") { dict, _ in
-            guard let count = dict["NSRangeCount"] as? Int else {
-                return [Int]()
-            }
-            if count <= 0 {
-                return [Int]()
-            }
-            if let location = dict["NSLocation"] as? Int,
+        // NSIndexSet / NSMutableIndexSet → IndexSet
+        let indexSetConverter: FoundationConverter = { dict, resolver in
+            var result = IndexSet()
+            let count = (dict["NSRangeCount"] as? Int) ?? 0
+            if count == 1,
+               let location = dict["NSLocation"] as? Int,
                let length = dict["NSLength"] as? Int,
                length > 0 {
-                return Array(location..<(location + length))
+                result.insert(integersIn: location..<(location + length))
+            } else if count > 1,
+                      let rawRangeData = dict["NSRangeData"],
+                      let rangeData = try resolver.resolveValue(rawRangeData) as? Data {
+                for range in _IndexSetRangeData.decode(rangeData) {
+                    result.insert(integersIn: range)
+                }
             }
-            return [Int]()
+            return result
         }
-        registry.registerFoundation("NSMutableIndexSet") { dict, _ in
-            guard let count = dict["NSRangeCount"] as? Int else {
-                return [Int]()
-            }
-            if count <= 0 {
-                return [Int]()
-            }
-            if let location = dict["NSLocation"] as? Int,
-               let length = dict["NSLength"] as? Int,
-               length > 0 {
-                return Array(location..<(location + length))
-            }
-            return [Int]()
-        }
+        registry.registerFoundation("NSIndexSet", converter: indexSetConverter)
+        registry.registerFoundation("NSMutableIndexSet", converter: indexSetConverter)
 
         // NSNull
         registry.registerFoundation("NSNull") { _, _ in
