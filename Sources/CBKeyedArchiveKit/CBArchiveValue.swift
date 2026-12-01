@@ -33,6 +33,7 @@ public enum CBArchiveValue: Codable, Equatable, Hashable, Sendable {
             self = .date(value)
         case let value as IndexSet:
             self = .indexSet(value)
+#if canImport(Darwin)
         case let value as NSNumber:
             if CFGetTypeID(value) == CFBooleanGetTypeID() {
                 self = .bool(value.boolValue)
@@ -41,6 +42,22 @@ public enum CBArchiveValue: Codable, Equatable, Hashable, Sendable {
             } else {
                 self = .int(value.intValue)
             }
+#else
+        // No CoreFoundation type checks outside Apple platforms (Linux, Android):
+        // numbers arrive as Swift values or as NSNumber with an Objective-C type code.
+        case let value as Bool:
+            self = .bool(value)
+        case let value as Int:
+            self = .int(value)
+        case let value as Double:
+            self = .double(value)
+        case let value as NSNumber:
+            switch String(cString: value.objCType) {
+            case "B": self = .bool(value.boolValue)
+            case "f", "d": self = .double(value.doubleValue)
+            default: self = .int(value.intValue)
+            }
+#endif
         case let value as [Any]:
             self = .array(value.map { CBArchiveValue(raw: $0) })
         case let value as [String: Any]:
