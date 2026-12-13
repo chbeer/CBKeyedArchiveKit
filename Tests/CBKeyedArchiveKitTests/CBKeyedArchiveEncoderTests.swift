@@ -8,6 +8,20 @@ struct CBKeyedArchiveEncoderTests {
     let encoder = CBKeyedArchiveEncoder()
     let decoder = CBKeyedArchiveDecoder()
 
+    @Test("Archive values keep their number types")
+    func roundTripArchiveValueTypes() throws {
+        // 0 and 1 must not become booleans, and reals without fraction must stay reals
+        // (PropertyListSerialization returns NSNumbers outside Apple platforms).
+        let original: [String: CBArchiveValue] = [
+            "zero": .int(0), "one": .int(1), "seven": .int(7),
+            "real": .double(120), "fraction": .double(2.5),
+            "yes": .bool(true), "no": .bool(false),
+        ]
+        let data = try encoder.encode(original)
+        let result = try decoder.decode([String: CBArchiveValue].self, from: data)
+        #expect(result == original)
+    }
+
     @Test("Round-trip string")
     func roundTripString() throws {
         let original = "Hello"

@@ -1,3 +1,6 @@
+#if canImport(ObjectiveC)
+// These tests compare with NSKeyedArchiver / NSKeyedUnarchiver through Objective-C classes,
+// so they only run on Apple platforms.
 import Foundation
 import Testing
 @testable import CBKeyedArchiveKit
@@ -161,3 +164,4 @@ struct CBKeyedArchiveCompatibilityTests {
         #expect(result == original)
     }
 }
+#endif
