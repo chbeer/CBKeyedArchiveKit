@@ -45,11 +45,14 @@ public enum CBArchiveValue: Codable, Equatable, Hashable, Sendable {
 #else
         // No CoreFoundation type checks outside Apple platforms (Linux, Android):
         // numbers arrive as Swift values or as NSNumber with an Objective-C type code.
-        case let value as Bool:
+        // PropertyListSerialization returns booleans as `Bool` and other numbers as `NSNumber`.
+        // Compare the exact types: `as? Bool` also succeeds for an NSNumber 0 or 1, and
+        // `as? Int` for a real without fraction.
+        case let value as Bool where type(of: raw) == Bool.self:
             self = .bool(value)
-        case let value as Int:
+        case let value as Int where type(of: raw) == Int.self:
             self = .int(value)
-        case let value as Double:
+        case let value as Double where type(of: raw) == Double.self:
             self = .double(value)
         case let value as NSNumber:
             switch String(cString: value.objCType) {
